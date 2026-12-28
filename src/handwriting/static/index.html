@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Handwriting Studio — Assignments in Your Own Handwriting</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 19l7-7 3 3-7 7-3-3z"/>
+          <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
+          <path d="M2 2l7.586 7.586"/>
+          <circle cx="11" cy="11" r="2"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">Handwriting Studio</div>
+        <div class="brand-sub">Assignments rendered in your real pen strokes</div>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist" aria-label="Workspace sections">
+      <button class="nav-tab active" data-tab="studio" role="tab" aria-selected="true">Create Assignment</button>
+      <button class="nav-tab" data-tab="capture" role="tab" aria-selected="false">Add Handwriting</button>
+      <button class="nav-tab" data-tab="profiles" role="tab" aria-selected="false">Inspect Profile</button>
+    </nav>
+
+    <div class="topbar-status" id="apiStatus">
+      <span class="dot"></span>
+      <span>Engine ready</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: CREATE ASSIGNMENT STUDIO -->
+    <section class="tab-panel active" id="tab-studio">
+      <div class="studio-grid">
+        <aside class="controls-panel">
+          <!-- Style & Pen Controls -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Paper &amp; Ink</h2>
+            </div>
+
+            <div class="field">
+              <label class="label">Paper Style</label>
+              <div class="paper-grid">
+                <button class="paper-btn active" data-paper="lined">
+                  <span class="paper-swatch lined"></span>
+                  <span>Ruled A4</span>
+                </button>
+                <button class="paper-btn" data-paper="plain">
+                  <span class="paper-swatch plain"></span>
+                  <span>Plain A4</span>
+                </button>
+                <button class="paper-btn" data-paper="warm">
+                  <span class="paper-swatch warm"></span>
+                  <span>Warm Cream</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label class="label">Ink Color</label>
+              <div class="ink-row">
+                <button class="ink-swatch active" data-ink="#162e84" title="Ballpoint Blue" style="background:#162e84"></button>
+                <button class="ink-swatch" data-ink="#103ea8" title="Gel Blue" style="background:#103ea8"></button>
+                <button class="ink-swatch" data-ink="#5c5652" title="Faded Charcoal (from reference photo)" style="background:#5c5652"></button>
+                <button class="ink-swatch" data-ink="#18181c" title="Jet Black" style="background:#18181c"></button>
+                <label class="custom-color" title="Pick custom ink color">
+                  <input type="color" id="customInk" value="#162e84" />
+                  <span id="inkHexLabel">#162e84</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title">Head-to-Tail Cursive Connect</div>
+                <div class="toggle-sub">Links each letter's tail to the next letter's head</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="cursiveToggle" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="toggle-row">
+              <div>
+                <div class="toggle-title">Subtle Paper Grain</div>
+                <div class="toggle-sub">Adds natural matte notebook paper texture</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="grainToggle" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <div class="sliders-group">
+              <div class="range-field">
+                <div class="range-head">
+                  <label for="charGapRange">Letter Spacing (inside words)</label>
+                  <span id="charGapVal">0.35</span>
+                </div>
+                <input type="range" id="charGapRange" min="-0.2" max="1.6" step="0.05" value="0.35" />
+              </div>
+
+              <div class="range-field">
+                <div class="range-head">
+                  <label for="wordSpaceRange">Word Spacing (between words)</label>
+                  <span id="wordSpaceVal">2.10</span>
+                </div>
+                <input type="range" id="wordSpaceRange" min="0.8" max="3.4" step="0.1" value="2.1" />
+              </div>
+
+              <div class="range-field">
+                <div class="range-head">
+                  <label for="overlapRange">Head-to-Tail Overlap (px)</label>
+                  <span id="overlapVal">0.0</span>
+                </div>
+                <input type="range" id="overlapRange" min="0" max="6" step="0.5" value="0" />
+              </div>
+
+              <div class="range-field">
+                <div class="range-head">
+                  <label for="jitterRange">Natural Variation (Jitter)</label>
+                  <span id="jitterVal">0.18</span>
+                </div>
+                <input type="range" id="jitterRange" min="0" max="1.0" step="0.02" value="0.18" />
+              </div>
+
+              <div class="range-field">
+                <div class="range-head">
+                  <label for="textSizeRange">Text Size</label>
+                  <span id="textSizeVal">36 px</span>
+                </div>
+                <input type="range" id="textSizeRange" min="24" max="54" step="1" value="36" />
+              </div>
+
+              <div class="range-field">
+                <div class="range-head">
+                  <label for="lineSpacingRange">Line Spacing</label>
+                  <span id="lineSpacingVal">108 px</span>
+                </div>
+                <input type="range" id="lineSpacingRange" min="78" max="150" step="2" value="108" />
+              </div>
+            </div>
+
+            <button class="btn-primary btn-full" id="renderBtn">
+              <span class="btn-label">Generate Preview</span>
+              <span class="spinner hidden" id="renderSpinner"></span>
+            </button>
+          </div>
+
+          <!-- Profile Selector -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Handwriting Profile</h2>
+              <button class="link-btn" id="goToCaptureBtn">+ Add new</button>
+            </div>
+            <div class="profile-select-wrap">
+              <select id="profileSelect" class="select"></select>
+              <div class="profile-meta" id="profileMeta">Loading profiles...</div>
+            </div>
+          </div>
+
+          <!-- Content Input -->
+          <div class="card">
+            <div class="card-head">
+              <h2>Assignment Text</h2>
+              <button class="link-btn" id="loadSampleBtn">Load sample</button>
+            </div>
+            <div class="segmented" role="group" aria-label="Input mode">
+              <button class="seg-btn active" data-input-mode="text">Type / Paste</button>
+              <button class="seg-btn" data-input-mode="file">Upload File</button>
+            </div>
+
+            <div id="inputTextWrap">
+              <textarea
+                id="assignmentText"
+                class="textarea"
+                rows="8"
+                placeholder="Type or paste your assignment text here... (Ctrl/Cmd + Enter to render)"
+              ></textarea>
+            </div>
+
+            <div id="inputFileWrap" class="hidden">
+              <label class="dropzone" id="textDropzone">
+                <input type="file" id="assignmentFile" accept=".txt,.md,.pdf,.docx" hidden />
+                <div class="dropzone-icon">📄</div>
+                <div class="dropzone-title" id="textFileLabel">Drop .txt, .md, .pdf, or .docx</div>
+                <div class="dropzone-sub">or click to browse</div>
+              </label>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Preview Stage -->
+        <section class="preview-stage">
+          <div class="preview-toolbar">
+            <div class="stats-bar" id="renderStats">
+              <span class="stat-pill">Ready to render</span>
+            </div>
+            <div class="toolbar-actions">
+              <button class="btn-secondary hidden" id="prevPageBtn" title="Previous page">← Prev</button>
+              <span class="page-indicator hidden" id="pageIndicator">Page 1 / 1</span>
+              <button class="btn-secondary hidden" id="nextPageBtn" title="Next page">Next →</button>
+              <button class="btn-secondary hidden" id="zoomToggleBtn">100%</button>
+              <a class="btn-accent disabled" id="downloadPdfBtn" download="handwriting_assignment.pdf">Download PDF</a>
+            </div>
+          </div>
+
+          <div class="missing-banner hidden" id="missingBanner"></div>
+          <div class="error-banner hidden" id="studioError"></div>
+
+          <div class="paper-canvas" id="paperCanvas">
+            <div class="empty-state" id="emptyPreview">
+              <div class="empty-sheet">
+                <div class="empty-lines"></div>
+                <p>Click <strong>Generate Preview</strong> to render your assignment in handwriting.</p>
+              </div>
+            </div>
+            <img id="previewImage" class="preview-img hidden" alt="Rendered handwritten assignment preview" />
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- TAB 2: ADD HANDWRITING -->
+    <section class="tab-panel" id="tab-capture">
+      <div class="capture-intro">
+        <h1>Add a Handwriting Profile</h1>
+        <p>Choose the capture method that fits best — no printer required with Blank-Paper Sequence Mode.</p>
+      </div>
+
+      <div class="capture-grid">
+        <!-- Blank Paper Mode -->
+        <div class="card capture-card featured">
+          <div class="badge">Recommended • No Printer Needed</div>
+          <h2>Blank-Paper Sequence Photo</h2>
+          <p class="muted">Copy these 9 short rows onto plain white or lightly ruled notebook paper, leaving small gaps between letters, then upload one clear photo.</p>
+
+          <div class="sequence-box" id="sequenceGuideBox">Loading 9-row guide...</div>
+
+          <div class="form-row">
+            <label class="label" for="seqProfileName">Profile Name</label>
+            <input type="text" id="seqProfileName" class="input" placeholder="e.g. Mudit Notes" />
+          </div>
+
+          <div class="toggle-row compact">
+            <div>
+              <div class="toggle-title">Suppress Notebook Ruled Lines</div>
+              <div class="toggle-sub">Turn on if writing on lined paper</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="seqRemoveLines" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <label class="dropzone" id="seqDropzone">
+            <input type="file" id="seqFile" accept="image/*,.pdf,.docx" hidden />
+            <div class="dropzone-icon">📸</div>
+            <div class="dropzone-title" id="seqFileLabel">Drop photo, PDF, or DOCX</div>
+            <div class="dropzone-sub">Auto-deskews, removes shadows &amp; extracts 82 characters</div>
+          </label>
+
+          <button class="btn-primary btn-full" id="seqUploadBtn">Extract Blank-Paper Profile</button>
+        </div>
+
+        <!-- Printable Grid Mode -->
+        <div class="card capture-card">
+          <div class="badge subtle">Highest Precision</div>
+          <h2>Printable Grid Template</h2>
+          <p class="muted">For print/semi-cursive styles: print the 10×10 A4 template, write one character per box (includes 18 extra letter variants), and upload a scan or photo.</p>
+
+          <div class="download-row">
+            <a class="btn-secondary" href="/template?fmt=pdf" download="handwriting_template.pdf">Download Template PDF</a>
+            <a class="btn-secondary" href="/template?fmt=png" download="handwriting_template.png">Download PNG</a>
+          </div>
+
+          <div class="form-row">
+            <label class="label" for="tplProfileName">Profile Name</label>
+            <input type="text" id="tplProfileName" class="input" placeholder="e.g. Clean Print" />
+          </div>
+
+          <label class="dropzone" id="tplDropzone">
+            <input type="file" id="tplFile" accept="image/*,.pdf,.docx" hidden />
+            <div class="dropzone-icon">🖨️</div>
+            <div class="dropzone-title" id="tplFileLabel">Drop filled template scan, PDF, or DOCX</div>
+            <div class="dropzone-sub">Auto-rectifies 4 corner markers &amp; handles 90°/180°/270° tilt</div>
+          </label>
+
+          <button class="btn-primary btn-full" id="tplUploadBtn">Extract Template Profile</button>
+        </div>
+      </div>
+
+      <div class="card hidden" id="extractResultCard">
+        <div class="card-head">
+          <h2 id="extractResultTitle">Extraction Complete</h2>
+          <button class="btn-accent" id="useExtractedBtn">Use This Profile →</button>
+        </div>
+        <div class="stats-bar" id="extractStats"></div>
+        <div class="warning-list hidden" id="extractWarnings"></div>
+        <div class="audit-images">
+          <div>
+            <h3>Extracted Glyphs (Contact Sheet)</h3>
+            <img id="extractContactImg" class="audit-img" alt="Extracted contact sheet" />
+          </div>
+          <div id="extractDebugWrap" class="hidden">
+            <h3>Detected Boxes &amp; Baselines</h3>
+            <img id="extractDebugImg" class="audit-img" alt="Extraction debug overlay" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: INSPECT PROFILE -->
+    <section class="tab-panel" id="tab-profiles">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Saved Handwriting Profiles</h2>
+            <p class="muted">Inspect extracted character coverage and visual alignment sheets.</p>
+          </div>
+          <button class="btn-secondary hidden" id="deleteProfileBtn">Delete Selected</button>
+        </div>
+
+        <div class="profile-chips" id="profileChips"></div>
+
+        <div id="profileInspector" class="hidden">
+          <div class="inspector-stats" id="inspectorStats"></div>
+          <h3>Character Coverage (82 standard characters)</h3>
+          <div class="char-grid" id="charCoverageGrid"></div>
+          <div class="audit-images">
+            <div>
+              <h3>Contact Sheet</h3>
+              <img id="inspectContactImg" class="audit-img" alt="Profile contact sheet" />
+            </div>
+            <div id="inspectDebugWrap" class="hidden">
+              <h3>Detection Overlay</h3>
+              <img id="inspectDebugImg" class="audit-img" alt="Profile debug overlay" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -37,17 +37,30 @@ uv run pytest -v
 uv run handwriting render --profile output/profile --input notes.docx --out output/assignment.pdf --paper lined --ink blue --jitter 0.0 --save-pngs
 ```
 
-## FastAPI Server (Optional)
+## Web App (Frontend + Backend)
+
+Start the full Handwriting Studio web app with one command:
 
 ```bash
 uv run uvicorn handwriting.api:app --reload
 ```
 
-Endpoints:
+Then open **http://localhost:8000** in your browser.
+- **Create Assignment:** Pick a handwriting profile (your real `mudit_cursive` profile is pre-loaded!), paste text or upload `.txt`/`.md`/`.pdf`/`.docx`, adjust ink color, paper style (Ruled / Plain / Warm Cream + grain), head-to-tail cursive connection, letter spacing, word spacing, jitter, preview multi-page output live, and download the 300-DPI PDF.
+- **Add Handwriting:** Upload either a **blank-paper sequence photo** (9-row guide shown on screen — no printer needed) or a **printable 10×10 template scan**.
+- **Inspect Profile:** View exact character coverage (`a–z`, `A–Z`, `0–9`, punctuation), contact sheets, and detection overlays.
+
+API Endpoints:
+- `GET /` (Web UI)
 - `GET /health`
 - `GET /template?fmt=pdf|png`
 - `GET /sequence/guide`
+- `GET /profiles`
 - `POST /profiles/extract` (multipart: `file`, `name`)
 - `POST /profiles/extract-sequence` (multipart: `file`, `name`, `remove_ruled_lines`)
 - `GET /profiles/{profile_id}`
-- `POST /render` (multipart: `profile_id`, `text` or `file`, `paper`, `ink`, `jitter`, `seed`)
+- `GET /profiles/{profile_id}/contact-sheet`
+- `GET /profiles/{profile_id}/debug-overlay`
+- `DELETE /profiles/{profile_id}`
+- `POST /render` (returns downloadable PDF directly)
+- `POST /render/preview` (returns preview page URLs + PDF URL + missing-char report)
