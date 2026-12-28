@@ -6,11 +6,11 @@ import argparse
 import json
 from pathlib import Path
 
-from .extractor import extract_profile_from_file
+from .extractor import extract_profile_from_files
 from .profile import HandwritingProfile
 from .renderer import RenderOptions, render_text
 from .sequence import SEQUENCE_ROWS, extract_sequence_from_file, format_sequence_guide
-from .template_gen import save_template
+from .template_gen import save_template, save_v2_template
 from .text_loader import load_text_from_file
 
 
@@ -32,15 +32,21 @@ def _parse_color(value: str) -> tuple[int, int, int]:
 
 def cmd_template(args: argparse.Namespace) -> None:
     out_dir = Path(args.out_dir)
-    png_path = out_dir / "handwriting_template.png"
-    pdf_path = out_dir / "handwriting_template.pdf"
-    save_template(png_path=png_path, pdf_path=pdf_path)
-    print(f"Saved template PNG: {png_path}")
-    print(f"Saved template PDF: {pdf_path}")
+    if args.version == "v1":
+        png_path = out_dir / "handwriting_template.png"
+        pdf_path = out_dir / "handwriting_template.pdf"
+        save_template(png_path=png_path, pdf_path=pdf_path)
+        print(f"Saved v1 template PNG: {png_path}")
+        print(f"Saved v1 template PDF: {pdf_path}")
+    else:
+        pdf_path = out_dir / "handwriting_template_v2.pdf"
+        save_v2_template(pdf_path=pdf_path, png_dir=out_dir)
+        print(f"Saved v2 2-page template PDF: {pdf_path}")
+        print(f"Saved v2 PNGs: {out_dir / 'handwriting_template_v2_page1.png'}, {out_dir / 'handwriting_template_v2_page2.png'}")
 
 
 def cmd_extract(args: argparse.Namespace) -> None:
-    report = extract_profile_from_file(args.input, profile_name=args.name)
+    report = extract_profile_from_files(args.inputs, profile_name=args.name)
     out_dir = Path(args.out_dir)
     report.profile.save(out_dir)
 
@@ -50,8 +56,11 @@ def cmd_extract(args: argparse.Namespace) -> None:
     summary = {
         "profile_dir": str(out_dir),
         "contact_sheet": str(sheet_path),
+        "template_version": report.profile.template_version,
+        "pages_extracted": report.profile.metadata.get("pages_extracted", []),
         "extracted_count": report.extracted_count,
         "unique_chars": len(report.profile.available_chars()),
+        "variant_counts": {ch: len(vs) for ch, vs in sorted(report.profile.glyphs.items())},
         "rotation_applied_deg": report.rotation_applied_deg,
         "empty_cells": report.empty_cells,
         "warning_count": len(report.warning_cells),
@@ -148,12 +157,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="handwriting", description="Phase 1 Handwriting Assignment Engine")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_tpl = sub.add_parser("template", help="Generate printable A4 capture template (PNG + PDF)")
+    p_tpl = sub.add_parser("template", help="Generate printable A4 capture template (default v2: 2-page multi-variant)")
     p_tpl.add_argument("--out-dir", default="output/template", help="Output directory")
+    p_tpl.add_argument("--version", choices=["v2", "v1"], default="v2", help="v2 = 4x lowercase & 2x uppercase (2 pages); v1 = single-page legacy")
     p_tpl.set_defaults(func=cmd_template)
 
-    p_ext = sub.add_parser("extract", help="Extract handwriting profile from filled template (image/PDF/DOCX)")
-    p_ext.add_argument("input", help="Path to filled template image, PDF, or DOCX")
+    p_ext = sub.add_parser("extract", help="Extract handwriting profile from filled template(s) (image/PDF/DOCX)")
+    p_ext.add_argument("inputs", nargs="+", help="Path(s) to filled template image(s), 2-page PDF, or DOCX")
     p_ext.add_argument("--out-dir", default="output/profile", help="Directory to save extracted profile")
     p_ext.add_argument("--name", default="user", help="Profile name")
     p_ext.set_defaults(func=cmd_extract)

@@ -14,11 +14,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from .extractor import extract_profile_from_file
+from .extractor import extract_profile_from_file, extract_profile_from_files
 from .profile import HandwritingProfile
 from .renderer import RenderOptions, RenderResult, render_text
 from .sequence import SEQUENCE_ROWS, extract_sequence_from_file, format_sequence_guide
-from .template_gen import save_template
+from .template_gen import save_template, save_v2_template
 from .text_loader import load_text_from_file
 
 app = FastAPI(title="Handwriting Assignment Studio", version="0.2.0")
@@ -117,6 +117,7 @@ def _profile_summary(profile_id: str, profile_dir: Path, is_builtin: bool = Fals
         "total_glyphs": profile.total_glyphs(),
         "unique_chars": len(profile.available_chars()),
         "available_chars": profile.available_chars(),
+        "variant_counts": {ch: len(vs) for ch, vs in sorted(profile.glyphs.items())},
         "has_contact_sheet": (profile_dir / "contact_sheet.png").exists(),
         "has_debug_overlay": (profile_dir / "debug_overlay.png").exists(),
         "is_builtin": is_builtin,
@@ -138,25 +139,46 @@ def health() -> dict:
 
 
 @app.get("/template")
-def download_template(fmt: str = "pdf") -> Response:
+def download_template(fmt: str = "pdf", version: str = "v2", page: int = 1) -> Response:
     fmt = fmt.lower()
+    version = version.lower()
     if fmt not in {"pdf", "png"}:
         raise HTTPException(status_code=400, detail="fmt must be 'pdf' or 'png'")
+    if version not in {"v1", "v2"}:
+        raise HTTPException(status_code=400, detail="version must be 'v1' or 'v2'")
 
     with tempfile.TemporaryDirectory() as tmp:
-        target = Path(tmp) / f"handwriting_template.{fmt}"
-        if fmt == "pdf":
-            save_template(pdf_path=target)
-            media = "application/pdf"
+        tmp_dir = Path(tmp)
+        if version == "v1":
+            target = tmp_dir / f"handwriting_template_v1.{fmt}"
+            if fmt == "pdf":
+                save_template(pdf_path=target)
+                media = "application/pdf"
+            else:
+                save_template(png_path=target)
+                media = "image/png"
+            filename = target.name
+            data = target.read_bytes()
         else:
-            save_template(png_path=target)
-            media = "image/png"
-        data = target.read_bytes()
+            if fmt == "pdf":
+                target = tmp_dir / "handwriting_template_v2.pdf"
+                save_v2_template(pdf_path=target)
+                media = "application/pdf"
+                filename = target.name
+                data = target.read_bytes()
+            else:
+                if page not in (1, 2):
+                    raise HTTPException(status_code=400, detail="page must be 1 or 2 for v2 PNG")
+                save_v2_template(png_dir=tmp_dir)
+                target = tmp_dir / f"handwriting_template_v2_page{page}.png"
+                media = "image/png"
+                filename = target.name
+                data = target.read_bytes()
 
     return Response(
         content=data,
         media_type=media,
-        headers={"Content-Disposition": f'attachment; filename="handwriting_template.{fmt}"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
@@ -196,15 +218,27 @@ def list_profiles() -> dict:
 
 @app.post("/profiles/extract")
 async def extract_profile(
-    file: UploadFile = File(...),
+    file: Optional[UploadFile] = File(None),
+    files: Optional[list[UploadFile]] = File(None),
     name: str = Form("user"),
 ) -> dict:
-    suffix = Path(file.filename or "upload.png").suffix.lower() or ".png"
+    uploads: list[UploadFile] = []
+    if files:
+        uploads.extend(files)
+    if file is not None:
+        uploads.append(file)
+    if not uploads:
+        raise HTTPException(status_code=400, detail="Upload at least one template file (image, PDF, or DOCX)")
+
     with tempfile.TemporaryDirectory() as tmp:
-        tmp_path = Path(tmp) / f"template{suffix}"
-        tmp_path.write_bytes(await file.read())
+        tmp_paths: list[Path] = []
+        for idx, up in enumerate(uploads):
+            suffix = Path(up.filename or "upload.png").suffix.lower() or ".png"
+            tmp_path = Path(tmp) / f"template_{idx}{suffix}"
+            tmp_path.write_bytes(await up.read())
+            tmp_paths.append(tmp_path)
         try:
-            report = extract_profile_from_file(tmp_path, profile_name=name)
+            report = extract_profile_from_files(tmp_paths, profile_name=name)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -216,8 +250,11 @@ async def extract_profile(
     return {
         "profile_id": profile_id,
         "name": name,
+        "template_version": report.profile.template_version,
+        "pages_extracted": report.profile.metadata.get("pages_extracted", []),
         "extracted_count": report.extracted_count,
         "unique_chars": len(report.profile.available_chars()),
+        "variant_counts": {ch: len(vs) for ch, vs in sorted(report.profile.glyphs.items())},
         "rotation_applied_deg": report.rotation_applied_deg,
         "empty_cells": report.empty_cells,
         "warning_count": len(report.warning_cells),

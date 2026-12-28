@@ -881,14 +881,25 @@ input[type="range"] {
 }
 
 .char-cell {
-  height: 36px;
+  height: 44px;
   border-radius: 8px;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.05;
   border: 1px solid var(--border);
+  position: relative;
+}
+
+.char-cell .v-badge {
+  font-size: 9.5px;
+  font-weight: 700;
+  opacity: 0.8;
+  margin-top: 1px;
 }
 
 .char-cell.present {

@@ -66,6 +66,21 @@ DESCENDER_FRACTION = 0.92
 
 # Template version identifier (embedded in footer/metadata)
 TEMPLATE_VERSION = "v1"
+TEMPLATE_V2_VERSION = "v2"
+
+# Extra top-left marker dots used to identify template version & page unambiguously:
+#   1 dot  -> v1 single-page template (100 cells)
+#   2 dots -> v2 page 1 (lowercase a-z x 4 = 104 cells)
+#   3 dots -> v2 page 2 (uppercase A-Z x 2 + digits + punctuation = 82 cells)
+V2_DOT_OFFSETS: Tuple[Tuple[int, int], ...] = (
+    (108, 0),
+    (168, 0),
+    (228, 0),
+)
+V2_DOT_CENTERS: Tuple[Tuple[int, int], ...] = tuple(
+    (MARKER_CENTERS["tl"][0] + dx, MARKER_CENTERS["tl"][1] + dy)
+    for dx, dy in V2_DOT_OFFSETS
+)
 
 LOWERCASE = list("abcdefghijklmnopqrstuvwxyz")
 UPPERCASE = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
@@ -76,6 +91,19 @@ EXTRA_VARIANTS = list("etaoinshrdlcumwfgy")
 
 ALL_SLOTS: List[str] = LOWERCASE + UPPERCASE + DIGITS + PUNCTUATION + EXTRA_VARIANTS
 assert len(ALL_SLOTS) == TOTAL_CELLS, f"Expected {TOTAL_CELLS} slots, got {len(ALL_SLOTS)}"
+
+# V2 Multi-Variant Template (Template Paper ONLY):
+#   Page 1: 4 variants for every lowercase letter a-z  (26 x 4 = 104 cells, 8 cols x 13 rows)
+#   Page 2: 2 variants for every uppercase letter A-Z  (26 x 2 = 52 cells)
+#           + 10 digits + 20 punctuation = 82 cells (8 cols x 11 rows)
+V2_COLS = 8
+V2_PAGE1_ROWS = 13
+V2_PAGE2_ROWS = 11
+V2_PAGE1_SLOTS: List[str] = [ch for ch in LOWERCASE for _ in range(4)]
+V2_PAGE2_SLOTS: List[str] = [ch for ch in UPPERCASE for _ in range(2)] + DIGITS + PUNCTUATION
+assert len(V2_PAGE1_SLOTS) == 104
+assert len(V2_PAGE2_SLOTS) == 82
+V2_TOTAL_SLOTS = len(V2_PAGE1_SLOTS) + len(V2_PAGE2_SLOTS)  # 186
 
 
 @dataclass(frozen=True)
@@ -187,6 +215,90 @@ def build_cell_specs() -> List[CellSpec]:
 
 
 CELL_SPECS: List[CellSpec] = build_cell_specs()
+
+
+def build_v2_cell_specs(page_num: int) -> List[CellSpec]:
+    """Return exact geometry specs for the 2-page v2 multi-variant template.
+
+    page_num=1: 104 cells (a-z x 4 variants, 8 cols x 13 rows)
+    page_num=2:  82 cells (A-Z x 2 variants + digits + punctuation, 8 cols x 11 rows)
+    """
+    if page_num == 1:
+        slots = V2_PAGE1_SLOTS
+        rows = V2_PAGE1_ROWS
+        gap_y = 14
+        label_h = 38
+    elif page_num == 2:
+        slots = V2_PAGE2_SLOTS
+        rows = V2_PAGE2_ROWS
+        gap_y = 18
+        label_h = 44
+    else:
+        raise ValueError(f"Expected v2 page_num 1 or 2, got {page_num!r}")
+
+    cols = V2_COLS
+    gap_x = 18
+    cell_w = (GRID_RIGHT - GRID_LEFT - gap_x * (cols - 1)) // cols
+    cell_h = (GRID_BOTTOM - GRID_TOP - gap_y * (rows - 1)) // rows
+
+    specs: List[CellSpec] = []
+    seen_counts: dict[str, int] = {}
+
+    for idx, ch in enumerate(slots):
+        row = idx // cols
+        col = idx % cols
+        variant = seen_counts.get(ch, 0)
+        seen_counts[ch] = variant + 1
+
+        x0 = GRID_LEFT + col * (cell_w + gap_x)
+        y0 = GRID_TOP + row * (cell_h + gap_y)
+        x1 = x0 + cell_w
+        y1 = y0 + cell_h
+
+        wx0 = x0
+        wy0 = y0 + label_h
+        wx1 = x1
+        wy1 = y1
+        wh = wy1 - wy0
+
+        rx0 = wx0 + WRITE_BORDER_INSET
+        ry0 = wy0 + WRITE_BORDER_INSET
+        rx1 = wx1 - WRITE_BORDER_INSET
+        ry1 = wy1 - WRITE_BORDER_INSET
+
+        baseline_y = wy0 + round(wh * BASELINE_FRACTION)
+        x_height_y = wy0 + round(wh * X_HEIGHT_FRACTION)
+
+        specs.append(
+            CellSpec(
+                index=idx,
+                row=row,
+                col=col,
+                char=ch,
+                variant=variant,
+                x0=x0,
+                y0=y0,
+                x1=x1,
+                y1=y1,
+                wx0=wx0,
+                wy0=wy0,
+                wx1=wx1,
+                wy1=wy1,
+                rx0=rx0,
+                ry0=ry0,
+                rx1=rx1,
+                ry1=ry1,
+                baseline_y=baseline_y,
+                x_height_y=x_height_y,
+                roi_baseline_y=baseline_y - ry0,
+                roi_x_height_y=x_height_y - ry0,
+            )
+        )
+    return specs
+
+
+V2_PAGE1_SPECS: List[CellSpec] = build_v2_cell_specs(1)
+V2_PAGE2_SPECS: List[CellSpec] = build_v2_cell_specs(2)
 
 
 # Safe filename mapping for glyphs (avoids /, ., \, :, *, ?, etc.)

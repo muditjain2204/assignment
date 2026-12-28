@@ -125,16 +125,20 @@ async function loadSequenceGuide() {
   }
 }
 
-function bindDropzone(zoneId, inputId, labelId, onFile) {
+function bindDropzone(zoneId, inputId, labelId, onFile, multiple = false) {
   const zone = el(zoneId);
   const input = el(inputId);
   const label = el(labelId);
 
+  const updateLabel = (files) => {
+    if (!files || !files.length) return;
+    label.textContent = files.length === 1 ? files[0].name : `${files.length} files selected (${Array.from(files).map((f) => f.name).join(", ")})`;
+  };
+
   input.addEventListener("change", () => {
-    const f = input.files?.[0];
-    if (f) {
-      label.textContent = f.name;
-      onFile?.(f);
+    if (input.files?.length) {
+      updateLabel(input.files);
+      onFile?.(input.files[0]);
     }
   });
 
@@ -153,13 +157,14 @@ function bindDropzone(zoneId, inputId, labelId, onFile) {
   });
 
   zone.addEventListener("drop", (e) => {
-    const f = e.dataTransfer?.files?.[0];
-    if (f) {
+    const files = e.dataTransfer?.files;
+    if (files?.length) {
       const dt = new DataTransfer();
-      dt.items.add(f);
+      const limit = multiple ? files.length : 1;
+      for (let i = 0; i < limit; i++) dt.items.add(files[i]);
       input.files = dt.files;
-      label.textContent = f.name;
-      onFile?.(f);
+      updateLabel(input.files);
+      onFile?.(input.files[0]);
     }
   });
 }
@@ -280,14 +285,18 @@ async function generatePreview() {
   }
 }
 
-async function uploadCapture(endpoint, fileInputId, nameInputId, extraFields = {}) {
-  const f = el(fileInputId).files?.[0];
-  if (!f) {
+async function uploadCapture(endpoint, fileInputId, nameInputId, extraFields = {}, multi = false) {
+  const files = el(fileInputId).files;
+  if (!files?.length) {
     showToast("Choose an image, PDF, or DOCX first");
     return;
   }
   const fd = new FormData();
-  fd.append("file", f);
+  if (multi) {
+    for (const f of files) fd.append("files", f);
+  } else {
+    fd.append("file", files[0]);
+  }
   fd.append("name", el(nameInputId).value.trim() || "My Handwriting");
   for (const [k, v] of Object.entries(extraFields)) {
     fd.append(k, String(v));
@@ -372,6 +381,7 @@ function renderProfileInspector() {
   delBtn.classList.toggle("hidden", !!p.is_builtin);
 
   const avail = new Set(p.available_chars || []);
+  const vCounts = p.variant_counts || {};
   el("inspectorStats").innerHTML = `
     <span class="stat-pill good">${p.unique_chars} unique chars</span>
     <span class="stat-pill">${p.total_glyphs} total glyphs</span>
@@ -383,9 +393,10 @@ function renderProfileInspector() {
   grid.innerHTML = "";
   for (const ch of STANDARD_CHARS) {
     const cell = document.createElement("div");
-    cell.className = `char-cell ${avail.has(ch) ? "present" : "missing"}`;
-    cell.textContent = ch;
-    cell.title = avail.has(ch) ? `Present: ${ch}` : `Missing: ${ch}`;
+    const count = vCounts[ch] || (avail.has(ch) ? 1 : 0);
+    cell.className = `char-cell ${count > 0 ? "present" : "missing"}`;
+    cell.innerHTML = count > 1 ? `<span>${ch}</span><span class="v-badge">${count}×</span>` : `<span>${ch}</span>`;
+    cell.title = count > 0 ? `Present: ${ch} (${count} variant${count === 1 ? "" : "s"})` : `Missing: ${ch}`;
     grid.appendChild(cell);
   }
 
@@ -503,7 +514,7 @@ function init() {
   // Dropzones
   bindDropzone("textDropzone", "assignmentFile", "textFileLabel");
   bindDropzone("seqDropzone", "seqFile", "seqFileLabel");
-  bindDropzone("tplDropzone", "tplFile", "tplFileLabel");
+  bindDropzone("tplDropzone", "tplFile", "tplFileLabel", null, true);
 
   // Capture buttons
   el("seqUploadBtn").addEventListener("click", () =>
@@ -512,7 +523,7 @@ function init() {
     })
   );
   el("tplUploadBtn").addEventListener("click", () =>
-    uploadCapture("/profiles/extract", "tplFile", "tplProfileName")
+    uploadCapture("/profiles/extract", "tplFile", "tplProfileName", {}, true)
   );
   el("useExtractedBtn").addEventListener("click", () => {
     if (state.lastExtractedProfileId) {

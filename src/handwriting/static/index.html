@@ -274,25 +274,30 @@
 
         <!-- Printable Grid Mode -->
         <div class="card capture-card">
-          <div class="badge subtle">Highest Precision</div>
-          <h2>Printable Grid Template</h2>
-          <p class="muted">For print/semi-cursive styles: print the 10×10 A4 template, write one character per box (includes 18 extra letter variants), and upload a scan or photo.</p>
+          <div class="badge subtle">Multi-Variant • Most Realistic</div>
+          <h2>Printable Grid Template (2 Pages)</h2>
+          <p class="muted">
+            <strong>4 slightly different variants</strong> for every lowercase letter (<code>a–z</code>),
+            <strong>2 variants</strong> for every uppercase letter (<code>A–Z</code>), plus digits &amp; punctuation.
+            The app loops variants sequentially (<code>1 → 2 → 3 → 4 → 1</code>) across every paragraph so repeated letters never look identical.
+          </p>
 
           <div class="download-row">
-            <a class="btn-secondary" href="/template?fmt=pdf" download="handwriting_template.pdf">Download Template PDF</a>
-            <a class="btn-secondary" href="/template?fmt=png" download="handwriting_template.png">Download PNG</a>
+            <a class="btn-secondary" href="/template?fmt=pdf&amp;version=v2" download="handwriting_template_v2.pdf">Download 2-Page PDF</a>
+            <a class="btn-secondary" href="/template?fmt=png&amp;version=v2&amp;page=1" download="handwriting_template_v2_page1.png">Page 1 PNG</a>
+            <a class="btn-secondary" href="/template?fmt=png&amp;version=v2&amp;page=2" download="handwriting_template_v2_page2.png">Page 2 PNG</a>
           </div>
 
           <div class="form-row">
             <label class="label" for="tplProfileName">Profile Name</label>
-            <input type="text" id="tplProfileName" class="input" placeholder="e.g. Clean Print" />
+            <input type="text" id="tplProfileName" class="input" placeholder="e.g. Multi-Variant Natural" />
           </div>
 
           <label class="dropzone" id="tplDropzone">
-            <input type="file" id="tplFile" accept="image/*,.pdf,.docx" hidden />
+            <input type="file" id="tplFile" accept="image/*,.pdf,.docx" multiple hidden />
             <div class="dropzone-icon">🖨️</div>
-            <div class="dropzone-title" id="tplFileLabel">Drop filled template scan, PDF, or DOCX</div>
-            <div class="dropzone-sub">Auto-rectifies 4 corner markers &amp; handles 90°/180°/270° tilt</div>
+            <div class="dropzone-title" id="tplFileLabel">Drop 2-page PDF or both page photos</div>
+            <div class="dropzone-sub">Auto-detects Page 1 &amp; Page 2 in any order and merges all 186 cells</div>
           </label>
 
           <button class="btn-primary btn-full" id="tplUploadBtn">Extract Template Profile</button>

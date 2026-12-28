@@ -22,7 +22,11 @@ from .charset import (
     ORIENTATION_DOT_RADIUS,
     PAGE_HEIGHT,
     PAGE_WIDTH,
+    TEMPLATE_V2_VERSION,
     TEMPLATE_VERSION,
+    V2_DOT_CENTERS,
+    V2_PAGE1_SPECS,
+    V2_PAGE2_SPECS,
 )
 from .profile import GlyphEntry, HandwritingProfile
 
@@ -384,35 +388,62 @@ def _extract_cell_glyph(
     return entry, warnings
 
 
+def _detect_template_layout(warped_bgr: np.ndarray) -> tuple[str, List[CellSpec]]:
+    """Identify template layout from the top-left dot count (1=v1, 2=v2-p1, 3=v2-p2)."""
+    gray = cv2.cvtColor(warped_bgr, cv2.COLOR_BGR2GRAY)
+    r = max(8, ORIENTATION_DOT_RADIUS - 6)
+
+    # Sample nearby blank paper above/below the dot strip as adaptive local reference
+    ref_samples = []
+    for dx, dy in V2_DOT_CENTERS:
+        ref_samples.append(float(gray[dy + 34 : dy + 54, dx - r : dx + r].mean()))
+        ref_samples.append(float(gray[max(0, dy - 54) : max(1, dy - 34), dx - r : dx + r].mean()))
+    local_paper = float(np.median(ref_samples)) if ref_samples else 245.0
+
+    def _is_dot_dark(cx: int, cy: int) -> bool:
+        val = float(gray[cy - r : cy + r, cx - r : cx + r].mean())
+        return (local_paper - val) >= 55.0
+
+    dot2 = _is_dot_dark(*V2_DOT_CENTERS[1])
+    dot3 = _is_dot_dark(*V2_DOT_CENTERS[2])
+
+    if dot2 and dot3:
+        return "v2-p2", V2_PAGE2_SPECS
+    if dot2:
+        return "v2-p1", V2_PAGE1_SPECS
+    return TEMPLATE_VERSION, CELL_SPECS
+
+
 def extract_profile_from_image(
     img_bgr: np.ndarray,
     profile_name: str = "user",
 ) -> ExtractionReport:
-    """Detect template corners, perspective-rectify, and extract all glyphs."""
+    """Detect template corners, perspective-rectify, auto-identify v1/v2 page, and extract all glyphs."""
     gray = cv2.cvtColor(img_bgr, cv2.COLOR_BGR2GRAY)
     src_quad = find_corner_markers(gray)
     warped_bgr, rotation_deg = _rectify_and_orient(img_bgr, src_quad)
+    layout_id, specs = _detect_template_layout(warped_bgr)
 
     bg_bgr = _estimate_paper_background(warped_bgr)
     norm_bgr = np.clip(warped_bgr.astype(np.float32) / bg_bgr, 0.0, 1.0)
     norm_rgb = norm_bgr[:, :, ::-1]  # BGR -> RGB
 
     # Canonical baseline span in template pixels (x-height to baseline)
-    sample_spec = CELL_SPECS[0]
+    sample_spec = specs[0]
     baseline_span_px = float(sample_spec.baseline_y - sample_spec.x_height_y)
 
     profile = HandwritingProfile(
         name=profile_name,
-        template_version=TEMPLATE_VERSION,
+        template_version=TEMPLATE_V2_VERSION if layout_id.startswith("v2") else TEMPLATE_VERSION,
         baseline_span_px=baseline_span_px,
-        metadata={"rotation_applied_deg": rotation_deg},
+        metadata={"rotation_applied_deg": rotation_deg, "pages_extracted": [layout_id]},
     )
 
     empty_cells: List[tuple[int, str]] = []
     warning_cells: List[tuple[int, str, List[str]]] = []
     extracted_count = 0
 
-    for spec in CELL_SPECS:
+    for spec in specs:
         entry, warnings = _extract_cell_glyph(norm_rgb, spec)
         if entry is None:
             empty_cells.append((spec.index, spec.char))
@@ -478,16 +509,42 @@ def extract_profile_from_file(
 ) -> ExtractionReport:
     """Extract a HandwritingProfile from an image, PDF, or DOCX template upload.
 
-    If a PDF/DOCX contains multiple filled template sheets, all pages are merged into one profile
-    to accumulate additional natural letter variants.
+    If a PDF/DOCX contains multiple filled template sheets (e.g., v2 page 1 + page 2),
+    all pages are merged cleanly into one profile in variant order.
     """
-    src_path = Path(path)
-    images = _load_images_from_file(src_path)
-    first_report = extract_profile_from_image(images[0], profile_name=profile_name)
+    return extract_profile_from_files([path], profile_name=profile_name)
 
-    for extra_img in images[1:]:
-        extra_report = extract_profile_from_image(extra_img, profile_name=profile_name)
-        first_report.profile.merge(extra_report.profile)
-        first_report.extracted_count += extra_report.extracted_count
 
-    return first_report
+def extract_profile_from_files(
+    paths: List[str | Path],
+    profile_name: str = "user",
+) -> ExtractionReport:
+    """Extract and merge one or more template uploads (e.g., separate Page 1 & Page 2 photos)."""
+    if not paths:
+        raise ValueError("Provide at least one template file")
+
+    all_images: List[np.ndarray] = []
+    for p in paths:
+        all_images.extend(_load_images_from_file(Path(p)))
+
+    reports = [extract_profile_from_image(img, profile_name=profile_name) for img in all_images]
+    # Keep deterministic variant ordering: v2-p1 before v2-p2 if uploaded out of order
+    def _page_sort_key(rep: ExtractionReport) -> tuple[int, str]:
+        pages = rep.profile.metadata.get("pages_extracted", [""])
+        lid = pages[0] if pages else ""
+        order = {"v2-p1": 0, "v2-p2": 1, "v1": 2}
+        return (order.get(lid, 9), lid)
+
+    reports.sort(key=_page_sort_key)
+    combined = reports[0]
+    pages_seen = list(combined.profile.metadata.get("pages_extracted", []))
+
+    for extra_report in reports[1:]:
+        combined.profile.merge(extra_report.profile)
+        combined.extracted_count += extra_report.extracted_count
+        combined.empty_cells.extend(extra_report.empty_cells)
+        combined.warning_cells.extend(extra_report.warning_cells)
+        pages_seen.extend(extra_report.profile.metadata.get("pages_extracted", []))
+
+    combined.profile.metadata["pages_extracted"] = pages_seen
+    return combined

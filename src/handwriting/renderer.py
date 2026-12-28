@@ -70,6 +70,7 @@ class PlacedGlyph:
     width: int
     height: int
     is_missing: bool = False
+    variant_index: int = -1
 
 
 @dataclass
@@ -305,18 +306,14 @@ def _choose_glyph(
     rng: random.Random,
     jitter_amount: float,
 ) -> Optional[GlyphEntry]:
+    """Always cycle variants strictly sequentially: 0 -> 1 -> 2 -> 3 -> 0 across the document."""
     variants = profile.get_variants(ch)
     if not variants:
         return None
     if len(variants) == 1:
+        last_variant[ch] = 0
         return variants[0]
-    if jitter_amount > 0:
-        prev = last_variant.get(ch, -1)
-        choices = [i for i in range(len(variants)) if i != prev]
-        pick = rng.choice(choices) if choices else 0
-    else:
-        # Deterministic round-robin cycling so tests remain reproducible while still using variants
-        pick = (last_variant.get(ch, -1) + 1) % len(variants)
+    pick = (last_variant.get(ch, -1) + 1) % len(variants)
     last_variant[ch] = pick
     return variants[pick]
 
@@ -618,6 +615,7 @@ def render_text(
                     width=nw,
                     height=nh,
                     is_missing=False,
+                    variant_index=last_variant.get(ch, glyph.variant),
                 )
             )
 

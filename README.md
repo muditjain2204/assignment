@@ -11,16 +11,17 @@ uv run pytest -v
 
 ## CLI Usage
 
-### Option 1: Printable Grid Template (Highest Precision)
-1. **Generate printable template (PNG + PDF):**
+### Option 1: Printable Grid Template — 2-Page Multi-Variant (Most Realistic)
+1. **Generate the 2-page printable template (`a–z` × 4 variants on Page 1, `A–Z` × 2 variants + digits & punctuation on Page 2):**
    ```bash
-   uv run handwriting template --out-dir output/template
+   uv run handwriting template --out-dir output/template_v2 --version v2
    ```
-2. **Extract handwriting profile from filled template (PNG / JPG / PDF / DOCX):**
+   *(Variants loop strictly sequentially `1 → 2 → 3 → 4 → 1` across every paragraph so repeated letters never look identical. Legacy single-page template is still available with `--version v1`.)*
+2. **Extract handwriting profile from your 2-page PDF or two separate photos (in any order):**
    ```bash
-   uv run handwriting extract path/to/filled_template.jpg --out-dir output/profile --name my_style
+   uv run handwriting extract page1.jpg page2.jpg --out-dir output/profile --name my_style
    ```
-   This writes `output/profile/contact_sheet.png` so you can visually audit every extracted character and its baseline alignment.
+   This writes `output/profile/contact_sheet.png` so you can visually audit every extracted character variant and its baseline alignment.
 
 ### Option 2: Blank-Paper Sequence Mode (No Printer Needed)
 1. **Show the 9-row guide to copy onto any plain or lightly ruled sheet:**

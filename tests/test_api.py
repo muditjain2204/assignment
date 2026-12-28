@@ -20,13 +20,19 @@ def test_api_end_to_end(tmp_path, monkeypatch) -> None:
     assert r.status_code == 200
     assert r.json()["status"] == "ok"
 
-    # 2. Download template PDF
+    # 2. Download template PDF (default v2 = 2 pages; v1 = 1 page)
     r = client.get("/template?fmt=pdf")
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/pdf"
     doc = fitz.open(stream=r.content, filetype="pdf")
-    assert len(doc) == 1
+    assert len(doc) == 2
     doc.close()
+
+    r_v1 = client.get("/template?fmt=pdf&version=v1")
+    assert r_v1.status_code == 200
+    doc_v1 = fitz.open(stream=r_v1.content, filetype="pdf")
+    assert len(doc_v1) == 1
+    doc_v1.close()
 
     # 3. Upload filled template -> extract profile
     filled, _ = fill_template_synthetic(ink_color=(22, 42, 118))
