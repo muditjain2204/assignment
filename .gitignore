@@ -1,0 +1,22 @@
+# Python / uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Generated outputs & personal handwriting profiles
+output/
+
+# Local tooling / OS
+.waylog/
+.DS_Store
+Thumbs.db
