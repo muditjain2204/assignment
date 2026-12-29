@@ -65,3 +65,18 @@ API Endpoints:
 - `DELETE /profiles/{profile_id}`
 - `POST /render` (returns downloadable PDF directly)
 - `POST /render/preview` (returns preview page URLs + PDF URL + missing-char report)
+- `GET /billing/plans` (plans, payment mode `sandbox`/`razorpay`, active AI provider)
+- `POST /billing/demo-user`, `GET /billing/wallet`, `POST /billing/create-order`, `POST /billing/verify-payment`
+- `POST /billing/webhook/razorpay` (verified `X-Razorpay-Signature` HMAC-SHA256, idempotent)
+- `POST /render/ai-pro` (credit-gated `402` paywall, atomic debit, automatic refund on error)
+
+## Zero-Cost Sandbox Billing & Going Live Later
+
+By default everything runs for **₹0.00** using local SQLite (`data/billing.db`) in Sandbox mode with no API keys or external database needed. When you are ready to go live, set:
+
+```bash
+RAZORPAY_KEY_ID=rzp_test_...        # or rzp_live_...
+RAZORPAY_KEY_SECRET=...
+RAZORPAY_WEBHOOK_SECRET=...
+AI_PROVIDER=sandbox                 # later: local_gpu | remote_gpu | gemini_image
+```

@@ -13,8 +13,9 @@ build/
 .env.*
 !.env.example
 
-# Generated outputs & personal handwriting profiles
+# Generated outputs, local DB & personal handwriting profiles
 output/
+data/
 
 # Local tooling / OS
 .waylog/

@@ -40,6 +40,10 @@ const state = {
   pdfUrl: null,
   zoomed: false,
   lastExtractedProfileId: null,
+  userId: null,
+  wallet: null,
+  plans: [],
+  paymentMode: "sandbox",
 };
 
 const el = (id) => document.getElementById(id);
@@ -63,6 +67,9 @@ function switchTab(tabName) {
   });
   if (tabName === "profiles") {
     renderProfileInspector();
+  }
+  if (tabName === "billing") {
+    loadBillingData();
   }
 }
 
@@ -485,6 +492,9 @@ function init() {
 
   // Render button & Ctrl/Cmd+Enter shortcut
   el("renderBtn").addEventListener("click", generatePreview);
+  el("renderProBtn").addEventListener("click", generateAIPro);
+  el("creditPill").addEventListener("click", () => switchTab("billing"));
+  el("loadWalletBtn").addEventListener("click", () => loadOrCreateWallet(el("walletEmail").value.trim()));
   el("assignmentText").addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
@@ -552,11 +562,229 @@ function init() {
   el("assignmentText").value =
     "Name: Mudit Jain\nVIT Bhopal University\n\nI am Mudit Jain Btech undergraduate in VIT Bhopal University pursuing computer science engineering specialisation in artificial intelligence and machine learning and passionate about building AI agent and software applications.\n\nQuick Check:\n0 1 2 3 4 5 6 7 8 9\n10 + 20 = 30   50% @ #1 & (ok)? *";
 
-  Promise.all([fetchProfiles(), loadSequenceGuide()]).then(() => {
+  Promise.all([fetchProfiles(), loadSequenceGuide(), loadBillingData()]).then(() => {
     if (state.activeProfileId) {
       generatePreview();
     }
   });
+}
+
+async function loadBillingData() {
+  try {
+    const pRes = await fetch("/billing/plans");
+    const pData = await pRes.json();
+    state.plans = pData.plans || [];
+    state.paymentMode = pData.payment_mode || "sandbox";
+
+    const isSandbox = state.paymentMode === "sandbox";
+    const prov = pData.provider || {};
+    el("billingModeBanner").innerHTML = isSandbox
+      ? `<strong>₹0 Sandbox Mode Active</strong> — No real money or API keys are used. Payments simulate Razorpay Checkout &amp; verify idempotently on the server. AI Provider: <strong>${prov.display_name || "Sandbox"}</strong>.`
+      : `<strong>Razorpay Live/Test Mode Active</strong> — Verified HMAC-SHA256 webhooks enabled. AI Provider: <strong>${prov.display_name || "Configured"}</strong>.`;
+
+    renderPlanCards();
+    await loadOrCreateWallet(el("walletEmail")?.value?.trim() || "student@local.test", true);
+  } catch {
+    el("billingModeBanner").textContent = "Could not load billing status.";
+  }
+}
+
+async function loadOrCreateWallet(email, silent = false) {
+  if (!email) return;
+  const fd = new FormData();
+  fd.append("email", email);
+  fd.append("name", email.split("@")[0]);
+  try {
+    const res = await fetch("/billing/demo-user", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Could not load wallet");
+    state.wallet = data;
+    state.userId = data.user.user_id;
+    updateWalletUI();
+    if (!silent) showToast(`Wallet loaded (${data.user.credits} credits)`);
+  } catch (err) {
+    if (!silent) showToast(`Error: ${err.message}`);
+  }
+}
+
+function updateWalletUI() {
+  if (!state.wallet) return;
+  const u = state.wallet.user;
+  el("creditCountLabel").textContent = `${u.credits} credit${u.credits === 1 ? "" : "s"}`;
+  el("walletCredits").textContent = String(u.credits);
+  el("walletPlanMeta").textContent = `Plan: ${u.plan} • Account: ${u.email}`;
+
+  const list = el("ledgerList");
+  const rows = state.wallet.ledger || [];
+  if (!rows.length) {
+    list.innerHTML = `<div class="muted">No credit transactions yet. Try any pack above in ₹0 Sandbox Mode!</div>`;
+    return;
+  }
+  list.innerHTML = rows
+    .map((r) => {
+      const plus = r.delta >= 0;
+      const dt = new Date(r.created_at * 1000).toLocaleString();
+      return `
+        <div class="ledger-row">
+          <div>
+            <div><strong>${r.reason}</strong></div>
+            <div class="muted" style="margin:0;font-size:11.5px">${dt}</div>
+          </div>
+          <div class="ledger-delta ${plus ? "plus" : "minus"}">${plus ? "+" : ""}${r.delta}</div>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function renderPlanCards() {
+  const grid = el("plansGrid");
+  grid.innerHTML = "";
+  for (const plan of state.plans) {
+    const card = document.createElement("div");
+    card.className = `plan-card ${plan.plan_id === "student_pack" ? "popular" : ""}`;
+    card.innerHTML = `
+      <div class="badge ${plan.plan_id === "student_pack" ? "" : "subtle"}">${plan.badge}</div>
+      <h2 style="margin:0">${plan.name}</h2>
+      <div class="plan-price">₹${plan.price_inr}</div>
+      <div class="plan-per-page">${plan.credits} AI Pro pages • ₹${plan.price_per_page_inr}/page</div>
+      <p class="muted" style="margin:0 0 8px">${plan.description}</p>
+      <button class="btn-primary btn-full" data-buy-plan="${plan.plan_id}">
+        ${state.paymentMode === "sandbox" ? "Simulate ₹" + plan.price_inr + " Checkout (Free)" : "Pay ₹" + plan.price_inr + " via Razorpay"}
+      </button>
+    `;
+    card.querySelector("button").addEventListener("click", () => buyPlan(plan.plan_id));
+    grid.appendChild(card);
+  }
+}
+
+async function buyPlan(planId) {
+  if (!state.userId) {
+    await loadOrCreateWallet(el("walletEmail")?.value?.trim() || "student@local.test", true);
+  }
+  const fd = new FormData();
+  fd.append("user_id", state.userId);
+  fd.append("plan_id", planId);
+
+  try {
+    const res = await fetch("/billing/create-order", { method: "POST", body: fd });
+    const order = await res.json();
+    if (!res.ok) throw new Error(order.detail || "Could not create order");
+
+    if (order.provider === "sandbox") {
+      // Simulate verified Razorpay checkout completion for ₹0!
+      const vfd = new FormData();
+      vfd.append("order_id", order.order_id);
+      vfd.append("payment_id", `sandbox_pay_${Date.now()}`);
+      vfd.append("signature", "");
+      const vRes = await fetch("/billing/verify-payment", { method: "POST", body: vfd });
+      const settled = await vRes.json();
+      if (!vRes.ok) throw new Error(settled.detail || "Verification failed");
+      await loadOrCreateWallet(state.wallet.user.email, true);
+      showToast(`Added +${settled.credits_granted} sandbox credits!`);
+    } else {
+      showToast("Razorpay live order created — attach Razorpay Checkout JS with your key to complete payment.", 4000);
+    }
+  } catch (err) {
+    showToast(`Checkout error: ${err.message}`, 3500);
+  }
+}
+
+async function generateAIPro() {
+  const errBox = el("studioError");
+  const missBox = el("missingBanner");
+  errBox.classList.add("hidden");
+  missBox.classList.add("hidden");
+
+  if (!state.userId) {
+    await loadOrCreateWallet(el("walletEmail")?.value?.trim() || "student@local.test", true);
+  }
+  if (!state.activeProfileId) {
+    errBox.textContent = "Please select or upload a handwriting profile first.";
+    errBox.classList.remove("hidden");
+    return;
+  }
+
+  const fd = new FormData();
+  fd.append("user_id", state.userId);
+  fd.append("profile_id", state.activeProfileId);
+
+  if (state.inputMode === "file") {
+    const f = el("assignmentFile").files?.[0];
+    if (!f) {
+      errBox.textContent = "Please select a .txt, .md, .pdf, or .docx file to render.";
+      errBox.classList.remove("hidden");
+      return;
+    }
+    fd.append("file", f);
+  } else {
+    const text = el("assignmentText").value;
+    if (!text.trim()) {
+      errBox.textContent = "Please enter some text first.";
+      errBox.classList.remove("hidden");
+      return;
+    }
+    fd.append("text", text);
+  }
+
+  fd.append("paper", state.paper);
+  fd.append("paper_color", state.paper === "warm" ? "warm" : "white");
+  fd.append("paper_grain", String(el("grainToggle").checked));
+  fd.append("ink", state.ink);
+  fd.append("cursive_connect", String(el("cursiveToggle").checked));
+  fd.append("char_gap", el("charGapRange").value);
+  fd.append("word_space", el("wordSpaceRange").value);
+  fd.append("overlap", el("overlapRange").value);
+  fd.append("jitter", el("jitterRange").value);
+  fd.append("text_size", el("textSizeRange").value);
+  fd.append("line_spacing", el("lineSpacingRange").value);
+  fd.append("seed", "15");
+
+  const btn = el("renderProBtn");
+  const spinner = el("renderProSpinner");
+  btn.disabled = true;
+  spinner.classList.remove("hidden");
+  btn.querySelector(".btn-label").textContent = "Running AI Pro...";
+
+  try {
+    const res = await fetch("/render/ai-pro", { method: "POST", body: fd });
+    const data = await res.json();
+    if (res.status === 402) {
+      showToast(data.detail || "Add credits to unlock AI Pro", 3500);
+      switchTab("billing");
+      return;
+    }
+    if (!res.ok) {
+      throw new Error(data.detail || "AI Pro rendering failed");
+    }
+
+    state.pages = data.page_urls;
+    state.currentPage = 0;
+    state.pdfUrl = data.pdf_url;
+
+    const dl = el("downloadPdfBtn");
+    dl.href = data.pdf_url;
+    dl.classList.remove("disabled");
+
+    el("renderStats").innerHTML = `
+      <span class="stat-pill good">AI Pro${data.is_sandbox ? " (Sandbox)" : ""}</span>
+      <span class="stat-pill">${data.total_pages} page${data.total_pages === 1 ? "" : "s"}</span>
+      <span class="stat-pill">${data.total_words_rendered} words</span>
+      <span class="stat-pill warn">-${data.credits_used} credit • ${data.credits_remaining} left</span>
+    `;
+
+    updatePreviewPage();
+    await loadOrCreateWallet(state.wallet.user.email, true);
+    showToast(`AI Pro done! ${data.credits_remaining} credits left`);
+  } catch (err) {
+    errBox.textContent = err.message || "Unexpected AI Pro error.";
+    errBox.classList.remove("hidden");
+    await loadOrCreateWallet(state.wallet?.user?.email, true);
+  } finally {
+    btn.disabled = false;
+    spinner.classList.add("hidden");
+    btn.querySelector(".btn-label").textContent = "⚡ Render with AI Pro (1 credit/page)";
+  }
 }
 
 document.addEventListener("DOMContentLoaded", init);

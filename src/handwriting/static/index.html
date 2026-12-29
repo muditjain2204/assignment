@@ -27,11 +27,18 @@
       <button class="nav-tab active" data-tab="studio" role="tab" aria-selected="true">Create Assignment</button>
       <button class="nav-tab" data-tab="capture" role="tab" aria-selected="false">Add Handwriting</button>
       <button class="nav-tab" data-tab="profiles" role="tab" aria-selected="false">Inspect Profile</button>
+      <button class="nav-tab" data-tab="billing" role="tab" aria-selected="false">Plans &amp; Wallet</button>
     </nav>
 
-    <div class="topbar-status" id="apiStatus">
-      <span class="dot"></span>
-      <span>Engine ready</span>
+    <div class="topbar-right">
+      <button class="credit-pill" id="creditPill" title="Open Plans & Wallet">
+        <span class="bolt">⚡</span>
+        <span id="creditCountLabel">0 credits</span>
+      </button>
+      <div class="topbar-status" id="apiStatus">
+        <span class="dot"></span>
+        <span>Engine ready</span>
+      </div>
     </div>
   </header>
 
@@ -151,8 +158,12 @@
             </div>
 
             <button class="btn-primary btn-full" id="renderBtn">
-              <span class="btn-label">Generate Preview</span>
+              <span class="btn-label">Generate Preview (Free)</span>
               <span class="spinner hidden" id="renderSpinner"></span>
+            </button>
+            <button class="btn-pro btn-full" id="renderProBtn" style="margin-top: 8px;">
+              <span class="btn-label">⚡ Render with AI Pro (1 credit/page)</span>
+              <span class="spinner hidden" id="renderProSpinner"></span>
             </button>
           </div>
 
@@ -351,6 +362,43 @@
               <img id="inspectDebugImg" class="audit-img" alt="Profile debug overlay" />
             </div>
           </div>
+        </div>
+      </div>
+    </section>
+    <!-- TAB 4: PLANS & WALLET (ZERO-COST RAZORPAY SANDBOX) -->
+    <section class="tab-panel" id="tab-billing">
+      <div class="capture-intro">
+        <h1>AI Pro Plans &amp; Wallet</h1>
+        <p>Your local handwriting engine is always <strong>Free (₹0)</strong>. AI Pro is protected by a server-verified credit wallet and Razorpay checkout.</p>
+      </div>
+
+      <div class="sandbox-banner" id="billingModeBanner">
+        Loading payment mode...
+      </div>
+
+      <div class="card wallet-card">
+        <div class="wallet-row">
+          <div>
+            <div class="label">Wallet Balance</div>
+            <div class="wallet-balance"><span id="walletCredits">0</span> <span class="wallet-unit">AI Pro credits</span></div>
+            <div class="muted" id="walletPlanMeta">Plan: free • Local account: student@local.test</div>
+          </div>
+          <div class="wallet-user-box">
+            <input type="email" id="walletEmail" class="input" value="student@local.test" placeholder="your@email.com" />
+            <button class="btn-secondary" id="loadWalletBtn">Load / Switch Wallet</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="plans-grid" id="plansGrid"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>Credit Ledger</h2>
+          <span class="muted" style="margin:0">Atomic server-verified history (auto-refunds on error)</span>
+        </div>
+        <div id="ledgerList" class="ledger-list">
+          <div class="muted">No credit transactions yet. Try any pack above in ₹0 Sandbox Mode!</div>
         </div>
       </div>
     </section>

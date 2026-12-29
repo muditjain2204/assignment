@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 import io
+import json
+import os
 import shutil
 import tempfile
 import uuid
 from pathlib import Path
 from typing import Dict, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from .ai_provider import AIProviderError, get_ai_provider
+from .billing import (
+    BILLING_DB_PATH,
+    PLANS,
+    BillingStore,
+    razorpay_configured,
+    verify_razorpay_payment_signature,
+    verify_razorpay_webhook_signature,
+)
 from .extractor import extract_profile_from_file, extract_profile_from_files
 from .profile import HandwritingProfile
 from .renderer import RenderOptions, RenderResult, render_text
@@ -33,6 +44,7 @@ app.add_middleware(
 
 PROFILES_ROOT = Path("data/profiles")
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+BILLING_STORE = BillingStore(BILLING_DB_PATH)
 
 _BUILTIN_PROFILE_DIRS: Dict[str, Path] = {
     "mudit_cursive": Path("output/mudit_cursive/profile"),
@@ -539,4 +551,241 @@ def get_rendered_pdf(render_id: str) -> Response:
         content=item["pdf"],
         media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="handwriting_assignment.pdf"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Paid AI Pro Mode: Wallet, Razorpay Orders, Signed Webhooks & 402 Paywall
+# ---------------------------------------------------------------------------
+
+@app.get("/billing/plans")
+def get_billing_plans() -> dict:
+    provider = get_ai_provider().info()
+    return {
+        "payment_mode": "razorpay" if razorpay_configured() else "sandbox",
+        "razorpay_key_id": os.getenv("RAZORPAY_KEY_ID") if razorpay_configured() else None,
+        "provider": {
+            "provider_id": provider.provider_id,
+            "display_name": provider.display_name,
+            "is_sandbox": provider.is_sandbox,
+            "estimated_cost_per_page_inr": provider.estimated_cost_per_page_inr,
+            "note": provider.note,
+        },
+        "plans": [p.to_dict() for p in PLANS.values()],
+    }
+
+
+@app.post("/billing/demo-user")
+def get_or_create_demo_user(
+    email: str = Form("student@local.test"),
+    name: str = Form("Student"),
+) -> dict:
+    try:
+        user = BILLING_STORE.get_or_create_user(email=email, name=name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return BILLING_STORE.get_wallet(user["user_id"])
+
+
+@app.get("/billing/wallet")
+def get_billing_wallet(user_id: str) -> dict:
+    try:
+        return BILLING_STORE.get_wallet(user_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="User wallet not found") from exc
+
+
+@app.post("/billing/create-order")
+def create_billing_order(
+    user_id: str = Form(...),
+    plan_id: str = Form(...),
+) -> dict:
+    try:
+        return BILLING_STORE.create_order(user_id=user_id, plan_id=plan_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="User wallet not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/billing/verify-payment")
+def verify_billing_payment(
+    order_id: str = Form(...),
+    payment_id: str = Form(...),
+    signature: str = Form(""),
+) -> dict:
+    # Real Razorpay orders MUST pass constant-time HMAC-SHA256 signature verification.
+    is_sandbox_order = order_id.startswith("sandbox_order_")
+    if not is_sandbox_order:
+        if not verify_razorpay_payment_signature(order_id, payment_id, signature):
+            raise HTTPException(status_code=400, detail="Invalid Razorpay payment signature")
+    elif razorpay_configured():
+        raise HTTPException(status_code=400, detail="Sandbox orders are disabled when live Razorpay keys are set")
+
+    try:
+        settlement = BILLING_STORE.settle_order_paid(order_id=order_id, payment_id=payment_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return settlement
+
+
+@app.post("/billing/webhook/razorpay")
+async def razorpay_webhook(request: Request) -> dict:
+    raw_body = await request.body()
+    sig = request.headers.get("X-Razorpay-Signature", "")
+    if not verify_razorpay_webhook_signature(raw_body, sig):
+        raise HTTPException(status_code=400, detail="Invalid webhook signature")
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload") from exc
+
+    event = payload.get("event", "")
+    if event in ("payment.captured", "order.paid"):
+        payment_entity = payload.get("payload", {}).get("payment", {}).get("entity", {})
+        order_entity = payload.get("payload", {}).get("order", {}).get("entity", {})
+        order_id = payment_entity.get("order_id") or order_entity.get("id")
+        payment_id = payment_entity.get("id") or f"wh_{uuid.uuid4().hex[:10]}"
+        if order_id:
+            try:
+                settlement = BILLING_STORE.settle_order_paid(order_id=order_id, payment_id=payment_id)
+                return {"ok": True, "event": event, "settlement": settlement}
+            except KeyError:
+                return {"ok": True, "event": event, "ignored": "unknown_order_id"}
+
+    return {"ok": True, "event": event, "ignored": True}
+
+
+@app.post("/render/ai-pro")
+async def render_ai_pro(
+    user_id: str = Form(...),
+    profile_id: str = Form(...),
+    text: Optional[str] = Form(None),
+    file: Optional[UploadFile] = File(None),
+    paper: str = Form("lined"),
+    paper_color: str = Form("white"),
+    paper_grain: bool = Form(True),
+    ink: str = Form("#162e84"),
+    jitter: float = Form(0.22),
+    char_gap: float = Form(0.35),
+    word_space: float = Form(2.0),
+    cursive_connect: bool = Form(True),
+    overlap: float = Form(0.0),
+    text_size: float = Form(36.0),
+    line_spacing: int = Form(108),
+    seed: int = Form(15),
+) -> Response:
+    # 1. Verify wallet exists
+    try:
+        wallet = BILLING_STORE.get_wallet(user_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="User wallet not found") from exc
+
+    profile_dir = _resolve_profile_dir(profile_id)
+    if profile_dir is None:
+        raise HTTPException(status_code=404, detail="Profile not found")
+
+    if text is None and file is None:
+        raise HTTPException(status_code=400, detail="Provide either 'text' or 'file'")
+
+    if file is not None:
+        suffix = Path(file.filename or "input.txt").suffix.lower() or ".txt"
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp) / f"input{suffix}"
+            tmp_path.write_bytes(await file.read())
+            try:
+                content = load_text_from_file(tmp_path)
+            except Exception as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+    else:
+        content = text or ""
+
+    # Estimate required credits conservatively (1 credit per page, min 1 credit)
+    # Use a fast check against balance first; if zero or insufficient, return HTTP 402 Payment Required.
+    estimated_cost = max(1, (len(content) // 1600) + 1)
+    credits_have = int(wallet["user"]["credits"])
+    if credits_have < estimated_cost:
+        return JSONResponse(
+            status_code=402,
+            content={
+                "detail": f"AI Pro requires {estimated_cost} credit(s), but you have {credits_have}. Choose a pack to unlock.",
+                "credits_required": estimated_cost,
+                "credits_available": credits_have,
+                "plans": [p.to_dict() for p in PLANS.values()],
+            },
+        )
+
+    job_id = f"ai_{uuid.uuid4().hex[:12]}"
+    try:
+        remaining = BILLING_STORE.debit_credits(
+            user_id=user_id,
+            amount=estimated_cost,
+            reason=f"AI Pro render ({estimated_cost} page est.)",
+            ref_id=job_id,
+        )
+    except PermissionError as exc:
+        return JSONResponse(
+            status_code=402,
+            content={
+                "detail": str(exc),
+                "credits_required": estimated_cost,
+                "credits_available": credits_have,
+                "plans": [p.to_dict() for p in PLANS.values()],
+            },
+        )
+
+    provider = get_ai_provider()
+    paper_style = "plain" if paper in {"plain", "cream", "warm"} else "lined"
+    resolved_paper_color = (
+        (238, 235, 228) if paper in {"cream", "warm"} and paper_color == "white" else _parse_color_value(paper_color, "paper_color")
+    )
+    opts = RenderOptions(
+        paper_style=paper_style,
+        paper_color=resolved_paper_color,
+        paper_grain=paper_grain,
+        ink_color=_parse_color_value(ink, "ink"),
+        jitter_amount=jitter,
+        char_gap_factor=char_gap,
+        word_space_factor=word_space,
+        cursive_connect=cursive_connect,
+        connection_overlap_px=overlap,
+        target_x_height_px=max(18.0, min(72.0, text_size)),
+        line_spacing_px=max(64, min(180, line_spacing)),
+        draw_missing_placeholder=False,
+        seed=seed,
+    )
+
+    try:
+        profile = HandwritingProfile.load(profile_dir)
+        result = provider.generate(content, profile, opts)
+    except Exception as exc:
+        # Automatic refund if the AI provider errors out!
+        BILLING_STORE.refund_credits(
+            user_id=user_id,
+            amount=estimated_cost,
+            reason=f"AI Pro error ({type(exc).__name__})",
+            ref_id=job_id,
+        )
+        status_code = 503 if isinstance(exc, AIProviderError) else 500
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+
+    _cache_render(job_id, result, opts.dpi)
+    pinfo = provider.info()
+    return JSONResponse(
+        content={
+            "render_id": job_id,
+            "provider": pinfo.provider_id,
+            "provider_name": pinfo.display_name,
+            "is_sandbox": pinfo.is_sandbox,
+            "credits_used": estimated_cost,
+            "credits_remaining": remaining,
+            "total_pages": result.total_pages,
+            "total_words_rendered": result.total_words_rendered,
+            "total_chars_rendered": result.total_chars_rendered,
+            "missing_chars": result.missing_chars,
+            "normalized_chars": result.normalized_chars,
+            "page_urls": [f"/renders/{job_id}/page/{i}" for i in range(1, result.total_pages + 1)],
+            "pdf_url": f"/renders/{job_id}/pdf",
+        }
     )
